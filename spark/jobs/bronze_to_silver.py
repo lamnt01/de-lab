@@ -63,7 +63,7 @@ def explode_hourly(df: DataFrame) -> DataFrame:
     # TODO: duyệt ["time"] + HOURLY_VARS
     # dấu * bung list thành từng tham số
 
-    zip_cols = [F.col(f"hourly.{i}") for i in HOURLY_VARS]
+    zip_cols = [F.col(f"hourly.{i}") for i in ["time"] + HOURLY_VARS]
 
     return df.select(
         "city",
@@ -130,6 +130,7 @@ def check_quality(df: DataFrame) -> None:
         ).alias("num_temperature_2m_out_range"),
         F.sum((F.col("precipitation") < 0).cast("int")).alias("num_precipitation_lo_0"),
     ).first()
+    assert row_check is not None
 
     counts = (
         df.groupBy("city", "year")
@@ -148,17 +149,17 @@ def check_quality(df: DataFrame) -> None:
     errors = []
     if row_check["total"] - row_check["total_distinct"] > 0:
         errors.append("Lỗi: Có bản ghi bị trùng")
-    elif row_check["num_utc_null"] > 0:
+    if row_check["num_utc_null"] > 0:
         errors.append("Lỗi: ts_utc có bản ghi null")
-    elif row_check["num_temperature_2m_null"] > 0:
+    if row_check["num_temperature_2m_null"] > 0:
         errors.append("Lỗi: temperature_2m có bản ghi null")
-    elif row_check["num_temperature_2m_out_range"] > 0:
+    if row_check["num_temperature_2m_out_range"] > 0:
         errors.append("Lỗi: temperature_2m nằm ngoài khoảng [-10,50]")
-    elif row_check["num_precipitation_lo_0"] > 0:
+    if row_check["num_precipitation_lo_0"] > 0:
         errors.append("Lỗi: precipitation nhỏ hơn 0")
-    elif row_check["num_region_null"] > 0:
+    if row_check["num_region_null"] > 0:
         errors.append("Lỗi: region có bản ghi null")
-    elif bad.count() > 0:
+    if bad.count() > 0:
         bad.show()
         errors.append("Lỗi: số giờ theo thành phố và năm bị thiếu")
 
@@ -186,7 +187,7 @@ def write_silver(spark: SparkSession, df: DataFrame) -> None:
 
 def main() -> None:
     spark = (
-        SparkSession.builder.appName("bronze_to_silver")
+        SparkSession.builder.appName("bronze_to_silver")  # type: ignore
         .config("spark.sql.session.timeZone", "UTC")  # xem TODO 3
         .getOrCreate()
     )
