@@ -208,10 +208,10 @@ def write_fact(spark: SparkSession, df: DataFrame) -> None:
     #   Câu hỏi tự kiểm tra: dim dùng overwrite, fact dùng MERGE. Vì sao không overwrite luôn fact?
     #   (gợi ý: GĐ3 Airflow chạy daily, mỗi ngày chỉ có dữ liệu MỚI của 1 ngày)
 
-    if not DeltaTable.isDeltaTable(spark, GOLD):
-        df.write.format("delta").partitionBy("year").save(GOLD)
+    if not DeltaTable.isDeltaTable(spark, FACT_DAILY):
+        df.write.format("delta").partitionBy("year").save(FACT_DAILY)
     else:
-        DeltaTable.forPath(spark, GOLD).alias("t").merge(
+        DeltaTable.forPath(spark, FACT_DAILY).alias("t").merge(
             df.alias("s"),
             "t.location_key = s.location_key AND t.date_key = s.date_key AND t.year = s.year",
         ).whenMatchedUpdateAll().whenNotMatchedInsertAll().execute()
