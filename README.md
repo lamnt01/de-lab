@@ -171,6 +171,29 @@ de-lab/
 - [ ] **Giai đoạn 4 – Streaming:** Kafka producer + Spark Streaming phát cảnh báo
 - [ ] **Giai đoạn 5 – Hoàn thiện:** câu hỏi 4–6, star schema, kiểm tra chất lượng dữ liệu
 
+## 💡 Bài học
+
+Những lỗi và điều bất ngờ gặp khi dựng và chạy pipeline, kèm cách xử lý.
+
+**Dữ liệu & Delta Lake**
+
+| Vấn đề | Nguyên nhân | Cách xử lý |
+|---|---|---|
+| Dữ liệu lịch sử không đồng nhất giữa các năm | Model mặc định `best_match` của Open-Meteo tự đổi nguồn dữ liệu theo khoảng thời gian | Cố định `models=era5_seamless` khi ingest để cả 21 năm cùng một nguồn |
+| Docker bị khởi động lại khi `silver_to_gold` đang ghi | Codespace bị ngắt giữa chừng | Không cần dọn dẹp: Delta chỉ ghi nhận dữ liệu khi commit vào `_delta_log`, file Parquet ghi dở bị bỏ qua (tính **atomic**). Chạy lại job là đủ |
+| `MERGE` chạy lại báo `numOutputRows` = toàn bộ bảng, tưởng bị nhân đôi | `numOutputRows` là số dòng được *ghi lại* ra file mới, không phải số dòng thêm vào | Xem `numTargetRowsInserted` trong `DESCRIBE HISTORY` (= 0 khi chạy lại) để xác nhận job **idempotent** |
+
+**Hạ tầng (HDFS, Spark, Airflow, Docker)**
+
+| Vấn đề | Nguyên nhân | Cách xử lý |
+|---|---|---|
+| File trên HDFS báo thiếu bản sao (under-replicated) dù cụm chỉ có 1 datanode | Hệ số replication do *client* quyết định khi ghi, không phải do namenode | Đặt `spark.hadoop.dfs.replication 1` trong `spark/conf/spark-defaults.conf` (mọi Spark process đọc qua `SPARK_CONF_DIR`) |
+| Airflow `SparkSubmitOperator` không kết nối được master | Spark provider ghép master thành `host:port` | Khai báo connection dạng JSON: `{"conn_type":"spark","host":"spark://spark-master","port":7077}` |
+| Job batch chờ mãi không được cấp core | App streaming không giới hạn `spark.cores.max` chiếm hết core của cụm standalone | Đặt `spark.cores.max` cho app streaming |
+| Lỗi lệch phiên bản Python giữa driver và executor | Driver chạy trong container Airflow, executor chạy trên Spark worker | Dùng image Airflow Python 3.10 khớp với worker; đặt `spark.driver.host=airflow-scheduler` |
+| Log Airflow hiện `***-scheduler` thay cho `airflow-scheduler` | Airflow che mọi chuỗi trùng với mật khẩu (`airflow`) | Không phải lỗi, chỉ là cơ chế che thông tin nhạy cảm |
+| Sau khi Codespace thức dậy, container báo `Exited (128)`: *container with given ID already exists* | Docker daemon khởi động lại đột ngột, chính sách `restart` không bật lại được container | `docker compose --profile ... up -d` (không dùng `down` vì HDFS lưu trong container, `down` là mất dữ liệu) |
+
 ## 📚 Nguồn dữ liệu
 
 Dữ liệu thời tiết từ [Open-Meteo](https://open-meteo.com/) (Historical Weather API dựa trên ERA5 reanalysis và Forecast API), giấy phép [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
