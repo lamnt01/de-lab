@@ -9,7 +9,7 @@ Pipeline dữ liệu end-to-end phân tích **khí hậu 20 năm (2005–2025)**
 ![Airflow](https://img.shields.io/badge/Airflow-2.10.5-017CEE?logo=apacheairflow&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker_Compose-2496ED?logo=docker&logoColor=white)
 
-> 🚧 **Đang phát triển.** Đã xong hạ tầng, ingest dữ liệu lịch sử vào HDFS bronze và transform bronze → silver → gold (Delta Lake); tiếp theo là phân tích câu hỏi 1–3 và orchestration bằng Airflow. Tiến độ chi tiết ở mục [Lộ trình](#️-lộ-trình).
+> 🚧 **Đang phát triển.** Đã xong hạ tầng, ingest dữ liệu lịch sử vào HDFS bronze và transform bronze → silver → gold (Delta Lake); tiếp theo là orchestration bằng Airflow. Tiến độ chi tiết ở mục [Lộ trình](#️-lộ-trình).
 
 ## ✨ Điểm nổi bật
 
@@ -166,10 +166,9 @@ de-lab/
   - `bronze_to_silver`: 1.840.730 dòng theo giờ, partition theo `year`, nạp bằng `MERGE` (chạy lại: 0 dòng chèn thêm, không trùng)
   - `silver_to_gold`: `dim_location` (10), `dim_date` (7.670), `fact_weather_daily` (76.700); dim ghi đè, fact `MERGE` theo khóa
   - Kiểm tra chất lượng trước khi ghi: số dòng, trùng khóa, thứ tự `temp_min ≤ temp_mean ≤ temp_max`, đủ 24 giờ/ngày, toàn vẹn tham chiếu fact → dim (`left_anti` join)
-- [ ] **Phân tích câu hỏi 1–3** trên gold
 - [ ] **Giai đoạn 3 – Orchestration:** DAG backfill + DAG hằng ngày, sinh báo cáo HTML
 - [ ] **Giai đoạn 4 – Streaming:** Kafka producer + Spark Streaming phát cảnh báo
-- [ ] **Giai đoạn 5 – Hoàn thiện:** câu hỏi 4–6, star schema, kiểm tra chất lượng dữ liệu
+- [ ] **Giai đoạn 5 – Hoàn thiện:** trả lời 6 câu hỏi phân tích, star schema, kiểm tra chất lượng dữ liệu
 
 ## 💡 Bài học
 
