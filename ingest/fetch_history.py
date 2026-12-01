@@ -63,6 +63,7 @@ def build_params(city: dict, year: int) -> dict:
         "end_date": f"{year}-12-31",
         "hourly": HOURLY_VARS,
         "timezone": TIMEZONE,
+        "models": "era5_seamless",
     }
 
 
