@@ -66,7 +66,6 @@ def q1_warming(star: DataFrame) -> DataFrame:
     #   Bước 4 – delta_c: KHÔNG tính trong cùng agg với temp_early/temp_late
     #     (alias trong agg chưa tồn tại khi agg đang chạy) -> .withColumn sau agg
     #   Làm tròn 2 chữ số: F.round(..., 2)
-    #   Câu hỏi tự kiểm tra: vì sao delta_c và slope có thể khác nhau? Cách nào ít nhạy với 1 năm bất thường hơn?
     raise NotImplementedError("TODO 2")
 
 
@@ -87,7 +86,6 @@ def q2_hot_days(star: DataFrame) -> tuple[DataFrame, DataFrame]:
     #       -> vì đếm bằng sum trên dữ liệu đủ ngày nên tự có; nghĩ xem nếu filter(is_hot_day) trước
     #          rồi count thì Đà Lạt sẽ ra sao?
     #   trend: tái dùng kỹ thuật ở TODO 2 (avg có điều kiện + regr_slope) trên per_year
-    #   Câu hỏi tự kiểm tra: regr_slope của Đà Lạt ra gì khi mọi năm n_hot_days = 0? (thử đoán trước khi chạy)
     raise NotImplementedError("TODO 3")
 
 
@@ -105,7 +103,6 @@ def q3_rainy_season(star: DataFrame) -> tuple[DataFrame, DataFrame]:
     #   monthly – 2 bước gom, ĐỪNG avg thẳng precipitation_sum theo (region, month):
     #     Bước 1: sum theo (region, city_name, year, month) -> tổng mưa 1 tháng của 1 thành phố
     #     Bước 2: avg theo (region, month)
-    #     Câu hỏi tự kiểm tra: avg thẳng precipitation_sum theo (region, month) ra đại lượng gì? (gợi ý: đơn vị mm/ngày)
     #   season:
     #     - rainy_months: F.array_sort(F.collect_list(F.when(điều_kiện, F.col("month"))))
     #       (collect_list bỏ qua NULL, giống avg ở TODO 2)
@@ -113,8 +110,6 @@ def q3_rainy_season(star: DataFrame) -> tuple[DataFrame, DataFrame]:
     #       Window.partitionBy("region").orderBy(F.desc("rain_mm")) + F.row_number() == 1
     #       rồi join với phần rainy_months theo region
     #       (cách khác: F.max_by("month", "rain_mm") trong cùng 1 agg -> gọn hơn, thử cả hai)
-    #   Câu hỏi tự kiểm tra: dim_location xếp Đà Lạt, Buôn Ma Thuột vào miền "Trung". Xem riêng 2 thành phố
-    #   này (groupBy city_name thay vì region): mùa mưa của chúng giống Huế/Đà Nẵng hay giống TP.HCM?
     #   Điều đó nói gì về việc chọn cột để gom nhóm?
     raise NotImplementedError("TODO 4")
 

@@ -62,7 +62,6 @@ def build_params(city: dict, start: date, end: date) -> dict:
     """Tham số query cho 1 thành phố trong khoảng ngày [start, end]."""
     # GĐ3 – TODO 7a: đổi chữ ký thành build_params(city, start: date, end: date)
     #   start_date/end_date = start.isoformat(), end.isoformat()  (sửa cả docstring)
-    #   Câu hỏi tự kiểm tra: vì sao sửa hàm cũ cho tổng quát hơn là copy ra hàm mới cho chế độ ngày?
     # TODO 1: trả về dict gồm latitude, longitude, start_date, end_date, hourly, timezone
     #   - start_date/end_date dạng "YYYY-MM-DD"
     #   - hourly: Open-Meteo nhận chuỗi các biến nối bằng dấu phẩy (gợi ý: ",".join(...))
@@ -90,7 +89,6 @@ def fetch_range(city: dict, start: date, end: date) -> dict:
     #   Chờ tăng dần giữa các lần: time.sleep(2 ** attempt * 5) -> 5s, 10s, 20s
     #   Status 400 (tham số sai) thì KHÔNG thử lại: lỗi do mình, thử lại vẫn sai -> raise luôn
     #   Gợi ý: response.status_code, response.raise_for_status(), response.json()
-    # Câu hỏi tự trả lời: vì sao chờ tăng dần thay vì chờ cố định?
 
     for attempt in range(MAX_RETRIES):
         try:
@@ -124,7 +122,6 @@ def fetch_range(city: dict, start: date, end: date) -> dict:
 def output_path(out_dir: Path, city: dict, year: int) -> Path:
     """Đường dẫn file kiểu partition Hive: <out_dir>/city=<slug>/year=<yyyy>/data.json"""
     # TODO 4: dựng Path theo đúng mẫu trên (gợi ý: toán tử / của pathlib)
-    # Câu hỏi tự trả lời: vì sao đặt tên thư mục dạng "city=hanoi" thay vì "hanoi"?
 
     return out_dir / f"city={city['slug']}" / f"year={year}" / "data.json"
 
@@ -150,7 +147,6 @@ def fetch_daily(
     #   - log: city, ngày, số dòng (phải là 48)
     #   - nghỉ DAILY_SLEEP_SECONDS thay vì SLEEP_SECONDS
     #   - cuối hàm: return done, skipped, failed
-    #   Câu hỏi tự kiểm tra: nếu chỉ gọi API cho đúng ngày D (24 giờ GMT) thì silver thiếu những giờ nào?
     done = skipped = failed = 0
     for city in cities:
         path = daily_output_path(out_dir, city, day)
@@ -179,7 +175,6 @@ def save_json(data: dict, path: Path) -> None:
     #   - ghi ra file tạm cùng thư mục (vd. path.with_suffix(".json.tmp")),
     #     ghi xong mới đổi tên sang path (gợi ý: Path.replace)
     #   - json.dump(..., ensure_ascii=False)
-    # Câu hỏi tự trả lời: nếu ghi thẳng vào path mà bị Ctrl+C giữa chừng thì lần chạy sau sẽ sao?
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".json.tmp")
     with open(tmp, "w", encoding="utf-8") as f:
@@ -227,7 +222,6 @@ def main() -> None:
     #   - ngược lại: fetch_range -> save_json -> in ra 1 dòng log (city, year, số dòng = len(data["hourly"]["time"]))
     #   - 1 request lỗi (đã hết lượt thử) thì in lỗi, failed += 1 rồi chạy tiếp, không dừng cả chương trình
     #   - sau mỗi lần GỌI API (kể cả lỗi) thì time.sleep(SLEEP_SECONDS)
-    # Câu hỏi tự trả lời: nhờ bước "bỏ qua file đã có", chạy lại script nhiều lần có bị trùng dữ liệu không?
 
     for city in cities:
         for year in years:
