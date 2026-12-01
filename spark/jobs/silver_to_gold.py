@@ -2,13 +2,23 @@
 
 Vào : /lake/silver/weather_hourly        (Delta, 1 dòng = 1 thành phố x 1 giờ, giờ VN)
 Ra  : /lake/gold/dim_location            (10 dòng)
-      /lake/gold/dim_date                (7.670 dòng: 2005-01-01 .. 2025-12-31)
-      /lake/gold/fact_weather_daily      (~76.700 dòng = 10 thành phố x 7.670 ngày, partition theo year)
+      /lake/gold/dim_date                (9.496 dòng: 2005-01-01 .. 2030-12-31, sinh sẵn cho DAG daily)
+      /lake/gold/fact_weather_daily      (76.700 dòng cho 2005–2025 = 10 thành phố x 7.670 ngày,
+                                          +10 dòng mỗi lần chạy --date; partition theo year)
 
 Grain của fact: 1 dòng = 1 thành phố x 1 ngày (giờ VN). Khóa: (location_key, date_key)
 
 Chạy: docker exec -it spark-master /opt/spark/bin/spark-submit /opt/spark-jobs/silver_to_gold.py
+
+GĐ3 – cùng tham số với bronze_to_silver (DAG truyền giống nhau cho 2 job):
+    (không tham số)     fact cho 2005-01-01 -> 2025-12-31                (như GĐ2)
+    --year 2010         chỉ tính lại fact các ngày năm 2010 rồi MERGE
+    --date 2026-11-24   chỉ tính lại fact ngày đó rồi MERGE (10 dòng)
+    Dim luôn sinh lại toàn bộ (nhỏ) và overwrite.
 """
+
+import argparse
+from datetime import date
 
 from delta.tables import DeltaTable
 from pyspark.sql import DataFrame, SparkSession
@@ -20,7 +30,13 @@ DIM_LOCATION = f"{GOLD}/dim_location"
 DIM_DATE = f"{GOLD}/dim_date"
 FACT_DAILY = f"{GOLD}/fact_weather_daily"
 
-FIRST_DATE, LAST_DATE = "2005-01-01", "2025-12-31"
+FIRST_DATE, LAST_DATE = (
+    "2005-01-01",
+    "2025-12-31",
+)  # phạm vi fact khi chạy không tham số
+# dim_date sinh sẵn tới tương lai: DAG daily nạp ngày 2026+ thì date_key vẫn có trong dim
+DIM_DATE_LAST = "2030-12-31"
+N_CITIES = 10
 HOT_DAY_C = 35.0  # câu hỏi 2: ngày nắng nóng khi nhiệt độ cao nhất >= 35°C
 
 # Chép từ ingest/cities.py (container Spark chỉ mount spark/jobs nên không import được)
@@ -40,6 +56,43 @@ CITIES = [
 CITY_SCHEMA = "location_key int, city string, city_name string, region string, latitude double, longitude double"
 
 
+def resolve_range(year: int | None, day: date | None) -> tuple[str, str]:
+    """Từ tham số dòng lệnh -> (first_date, last_date) dạng "YYYY-MM-DD" (giờ VN)."""
+    # GĐ3 – TODO 6: giống resolve_scope ở bronze_to_silver nhưng chỉ cần khoảng ngày
+    #   - day   -> (day, day)
+    #   - year  -> (01/01/year, 31/12/year)
+    #   - không -> (FIRST_DATE, LAST_DATE)
+
+    if day is not None:
+        first_date = last_date = day.isoformat()
+    elif year is not None:
+        first_date = f"{year}-01-01"
+        last_date = f"{year}-12-31"
+    else:
+        first_date = FIRST_DATE
+        last_date = LAST_DATE
+
+    return first_date, last_date
+
+
+def read_silver(spark: SparkSession, first_date: str, last_date: str) -> DataFrame:
+    """Đọc silver, chỉ giữ date_local trong [first_date, last_date]."""
+    # GĐ3 – TODO 7: lọc theo date_local VÀ theo year
+    #   silver partition theo year: chỉ lọc date_local thì Delta vẫn phải mở file của mọi năm
+    #   (không biết date_local 2026-11-24 nằm ở partition nào). Thêm điều kiện
+    #   year nằm trong [năm của first_date, năm của last_date] -> Delta chỉ đọc partition đó
+    #   (partition pruning). Gợi ý: int(first_date[:4])
+    first_year = int(first_date[:4])
+    last_year = int(last_date[:4])
+
+    return (
+        spark.read.format("delta")
+        .load(SILVER)
+        .filter(F.col("date_local").between(first_date, last_date))
+        .filter(F.col("year").between(first_year, last_year))
+    )
+
+
 def build_dim_location(spark: SparkSession, silver: DataFrame) -> DataFrame:
     """dim_location: location_key, city, city_name, region, latitude, longitude, elevation_m.
 
@@ -52,8 +105,6 @@ def build_dim_location(spark: SparkSession, silver: DataFrame) -> DataFrame:
     #     rồi join vào theo "city", đổi tên + ép kiểu thành elevation_m (int)
     #   - Vì sao KHÔNG lấy region từ silver? (gợi ý: dim là "nguồn sự thật" về thuộc tính thành phố;
     #     fact chỉ giữ khóa + số đo)
-    #   Câu hỏi tự kiểm tra: location_key (surrogate key) khác city (natural key) ở điểm nào,
-    #   tại sao star schema thường join fact <-> dim bằng surrogate key?
 
     cities = spark.createDataFrame(CITIES, CITY_SCHEMA)
     elevations = silver.select(
@@ -66,8 +117,9 @@ def build_dim_location(spark: SparkSession, silver: DataFrame) -> DataFrame:
 def build_dim_date(spark: SparkSession) -> DataFrame:
     """dim_date: date_key, full_date, year, quarter, month, day, day_of_week, season.
 
-    Kết quả: 7.670 dòng (21 năm, 5 năm nhuận: 21*365 + 5). KHÔNG đọc từ silver: dim ngày được SINH ra.
+    Kết quả: 9.496 dòng (26 năm, 6 năm nhuận). KHÔNG đọc từ silver: dim ngày được SINH ra.
     """
+    # GĐ3 – TODO 8: sinh tới DIM_DATE_LAST thay vì LAST_DATE (sửa docstring: số dòng mới là bao nhiêu?)
     # TODO 2:
     #   - Sinh dãy ngày bằng SQL, không cần vòng lặp Python:
     #       spark.sql(f"SELECT explode(sequence(DATE'{FIRST_DATE}', DATE'{LAST_DATE}', INTERVAL 1 DAY)) AS full_date")
@@ -78,11 +130,10 @@ def build_dim_date(spark: SparkSession) -> DataFrame:
     #   - season theo tháng (dùng F.when ... .otherwise):
     #       12, 1, 2 -> "Đông" | 3–5 -> "Xuân" | 6–8 -> "Hạ" | 9–11 -> "Thu"
     #     (mùa mưa mỗi miền lệch nhau nên câu hỏi 3 sẽ phân tích theo month, không theo season)
-    #   Câu hỏi tự kiểm tra: vì sao date_key là int yyyyMMdd chứ không phải số thứ tự 1, 2, 3...?
 
     return (
         spark.sql(
-            f"SELECT explode(sequence(DATE'{FIRST_DATE}', DATE'{LAST_DATE}', INTERVAL 1 DAY)) AS full_date"
+            f"SELECT explode(sequence(DATE'{FIRST_DATE}', DATE'{DIM_DATE_LAST}', INTERVAL 1 DAY)) AS full_date"
         )
         .withColumn("date_key", F.date_format("full_date", "yyyyMMdd").cast("int"))
         .withColumn("year", F.year("full_date"))
@@ -116,7 +167,6 @@ def build_fact_daily(silver: DataFrame, dim_location: DataFrame) -> DataFrame:
     #   - Đổi city -> location_key: join với dim_location.select("city", "location_key")
     #       dim chỉ 10 dòng -> dùng F.broadcast(...) để tránh shuffle bảng fact
     #   - Chỉ giữ cột theo docstring (bỏ city, date_local: thuộc tính nằm ở dim, fact giữ khóa)
-    #   Câu hỏi tự kiểm tra: vì sao giữ thêm cột year trong fact dù dim_date đã có year?
 
     return (
         silver.groupBy("city", "date_local", "year")
@@ -147,9 +197,17 @@ def build_fact_daily(silver: DataFrame, dim_location: DataFrame) -> DataFrame:
 
 
 def check_quality(
-    fact: DataFrame, dim_location: DataFrame, dim_date: DataFrame
+    fact: DataFrame,
+    dim_location: DataFrame,
+    dim_date: DataFrame,
+    first_date: str,
+    last_date: str,
 ) -> None:
     """Sai thì raise ValueError (gom hết lỗi rồi mới raise, giống bronze_to_silver)."""
+    # GĐ3 – TODO 9: số dòng mong đợi không còn cố định 76.700
+    #   expected = N_CITIES * số ngày trong [first_date, last_date] (tính cả 2 đầu)
+    #   Gợi ý: (date.fromisoformat(last_date) - date.fromisoformat(first_date)).days + 1
+    #   Thay 76700 ở cả điều kiện lẫn câu thông báo lỗi bằng expected
     # TODO 4:
     #   a) số dòng fact == 10 * 7.670 = 76.700; không trùng (location_key, date_key)
     #   b) n_hours: ngày thường = 24. Ngoại lệ 2005-01-01 chỉ có 17 giờ (vì sao? xem bronze_to_silver)
@@ -176,9 +234,12 @@ def check_quality(
 
     print(row_check)
 
+    n_days = (date.fromisoformat(last_date) - date.fromisoformat(first_date)).days + 1
+    expected = N_CITIES * n_days
+
     errors = []
-    if row_check["total"] != 76700:
-        errors.append(f"Lỗi: Không đủ 76.700 bản ghi hiện tại có: {row_check['total']}")
+    if row_check["total"] != expected:
+        errors.append(f"Lỗi: cần {expected} dòng, hiện có {row_check['total']}")
     if row_check["total"] - row_check["total_distinct"] > 0:
         errors.append("Lỗi: Có bản ghi bị trùng")
     if row_check["num_bad_hour"] > 0:
@@ -205,8 +266,6 @@ def write_fact(spark: SparkSession, df: DataFrame) -> None:
     """Fact: lần đầu ghi mới (partition theo year), các lần sau MERGE theo khóa."""
     # TODO 5: giống write_silver ở bronze_to_silver
     #   - Khóa khớp: location_key, date_key (+ year để Delta bỏ qua partition không liên quan)
-    #   Câu hỏi tự kiểm tra: dim dùng overwrite, fact dùng MERGE. Vì sao không overwrite luôn fact?
-    #   (gợi ý: GĐ3 Airflow chạy daily, mỗi ngày chỉ có dữ liệu MỚI của 1 ngày)
 
     if not DeltaTable.isDeltaTable(spark, FACT_DAILY):
         df.write.format("delta").partitionBy("year").save(FACT_DAILY)
@@ -217,7 +276,21 @@ def write_fact(spark: SparkSession, df: DataFrame) -> None:
         ).whenMatchedUpdateAll().whenNotMatchedInsertAll().execute()
 
 
+def parse_args() -> argparse.Namespace:
+    p = argparse.ArgumentParser(description="silver -> gold")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--year", type=int, help="tính lại fact 1 năm (giờ VN)")
+    mode.add_argument(
+        "--date", type=date.fromisoformat, help="1 ngày giờ VN, YYYY-MM-DD"
+    )
+    return p.parse_args()
+
+
 def main() -> None:
+    args = parse_args()
+    first_date, last_date = resolve_range(args.year, args.date)
+    print(f"Tính fact cho date_local trong [{first_date}, {last_date}]")
+
     spark = (
         SparkSession.builder.appName("silver_to_gold")  # type: ignore
         .config("spark.sql.session.timeZone", "UTC")
@@ -225,14 +298,14 @@ def main() -> None:
     )
     spark.sparkContext.setLogLevel("WARN")
 
-    silver = spark.read.format("delta").load(SILVER)
+    silver = read_silver(spark, first_date, last_date)
 
     dim_location = build_dim_location(spark, silver)
     dim_date = build_dim_date(spark)
     fact = build_fact_daily(silver, dim_location)
     fact.cache()  # check_quality và write_fact cùng dùng
 
-    check_quality(fact, dim_location, dim_date)
+    check_quality(fact, dim_location, dim_date, first_date, last_date)
 
     write_dim(dim_location, DIM_LOCATION)
     write_dim(dim_date, DIM_DATE)
