@@ -2,6 +2,10 @@
 # Bật theo profile để tiết kiệm RAM, ví dụ:
 #   docker compose --profile hadoop --profile spark up -d
 #   docker compose --profile all up -d
+#
+# restart: unless-stopped cho các service chạy lâu: Codespace ngủ (idle timeout) rồi thức dậy
+# thì Docker khởi động lại -> container tự bật lại, không phải `up -d` lần nữa.
+# Container đã `docker compose stop` thì không tự bật. Job spark-submit đang chạy dở vẫn mất, phải chạy lại.
 
 x-airflow-common: &airflow-common
   build: ./airflow
@@ -29,6 +33,7 @@ x-airflow-common: &airflow-common
 x-hadoop-common: &hadoop-common
   image: apache/hadoop:3.3.6
   env_file: ./hadoop.env
+  restart: unless-stopped
   volumes:
     - ./data:/opt/data:ro   # để `hdfs dfs -put` đọc được file đã tải về máy
 
@@ -79,6 +84,7 @@ services:
     profiles: ["spark", "all"]
     hostname: spark-master
     container_name: spark-master
+    restart: unless-stopped
     command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master"]
     ports:
       - "8090:8080"   # Spark master UI
@@ -96,6 +102,7 @@ services:
     profiles: ["spark", "all"]
     hostname: spark-worker
     container_name: spark-worker
+    restart: unless-stopped
     command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker",
               "spark://spark-master:7077", "--cores", "2", "--memory", "2g"]
     environment:
@@ -116,6 +123,7 @@ services:
     profiles: ["kafka", "all"]
     hostname: kafka
     container_name: kafka
+    restart: unless-stopped
     ports:
       - "9094:9094"   # cho client chạy trên máy Windows
     environment:
@@ -137,6 +145,7 @@ services:
     image: provectuslabs/kafka-ui:v0.7.2
     profiles: ["kafka", "all"]
     container_name: kafka-ui
+    restart: unless-stopped
     depends_on: [kafka]
     ports:
       - "8085:8080"
@@ -149,6 +158,7 @@ services:
     image: postgres:16
     profiles: ["airflow", "all"]
     container_name: airflow-db
+    restart: unless-stopped
     environment:
       POSTGRES_USER: airflow
       POSTGRES_PASSWORD: airflow
@@ -177,6 +187,7 @@ services:
   airflow-webserver:
     <<: *airflow-common
     container_name: airflow-webserver
+    restart: unless-stopped
     command: webserver
     ports:
       - "8080:8080"
@@ -188,6 +199,7 @@ services:
     <<: *airflow-common
     hostname: airflow-scheduler   # Spark driver chạy ở đây khi DAG submit job
     container_name: airflow-scheduler
+    restart: unless-stopped
     command: scheduler
     depends_on:
       airflow-init:
