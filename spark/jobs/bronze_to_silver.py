@@ -195,7 +195,6 @@ def main() -> None:
 
     raw = read_bronze(spark)
     hourly = explode_hourly(raw)
-    hourly.printSchema()  # ← thêm tạm; xem tên field có phải time, temperature_2m... không
 
     silver = add_time_columns(hourly)
     silver.cache()  # check_quality và write_silver cùng dùng -> không tính lại từ JSON 2 lần

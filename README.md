@@ -9,7 +9,7 @@ Pipeline dữ liệu end-to-end phân tích **khí hậu 20 năm (2005–2025)**
 ![Airflow](https://img.shields.io/badge/Airflow-2.10.5-017CEE?logo=apacheairflow&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker_Compose-2496ED?logo=docker&logoColor=white)
 
-> 🚧 **Đang phát triển.** Đã xong hạ tầng và ingest dữ liệu lịch sử vào HDFS bronze; đang làm Giai đoạn 2 (transform). Tiến độ chi tiết ở mục [Lộ trình](#️-lộ-trình).
+> 🚧 **Đang phát triển.** Đã xong hạ tầng, ingest dữ liệu lịch sử vào HDFS bronze và transform bronze → silver → gold (Delta Lake); tiếp theo là phân tích câu hỏi 1–3 và orchestration bằng Airflow. Tiến độ chi tiết ở mục [Lộ trình](#️-lộ-trình).
 
 ## ✨ Điểm nổi bật
 
@@ -91,31 +91,41 @@ erDiagram
     dim_location ||--o{ fact_weather_daily : ""
     dim_date ||--o{ fact_weather_daily : ""
     dim_location {
-        int location_key
+        int location_key PK
         string city
+        string city_name
         string region
         double latitude
         double longitude
         int elevation_m
     }
     dim_date {
-        int date_key
+        int date_key PK
         date full_date
         int year
+        int quarter
         int month
+        int day
+        int day_of_week
         string season
     }
     fact_weather_daily {
-        int date_key
-        int location_key
+        int date_key FK
+        int location_key FK
+        int year
         double temp_min
         double temp_max
         double temp_mean
         double precipitation_sum
         double wind_max
+        int n_hours
         boolean is_hot_day
     }
 ```
+
+- **Grain của fact:** 1 dòng = 1 thành phố × 1 ngày (giờ Việt Nam), khóa `(location_key, date_key)`.
+- `year` lặp lại trong fact để làm cột partition; `n_hours` là số giờ góp vào ngày đó, dùng để kiểm tra chất lượng (ngày đầu tiên 2005-01-01 chỉ có 17 giờ vì dữ liệu gốc theo UTC).
+- `location_key` là surrogate key cố định (1–10); `dim_date` được sinh bằng `sequence()` thay vì lấy từ dữ liệu, nên không thiếu ngày.
 
 ## 🚀 Chạy nhanh
 
@@ -152,7 +162,11 @@ de-lab/
 - [x] **Giai đoạn 1 – Ingest:** nạp dữ liệu lịch sử từ Open-Meteo vào HDFS bronze
   - 210 file JSON (10 thành phố × 21 năm, 2005–2025), ~1,84 triệu bản ghi theo giờ, ~105 MB, partition kiểu Hive `city=<slug>/year=<yyyy>`
   - Ingest có retry khi timeout, ghi file atomic (file tạm rồi đổi tên), bỏ qua file đã tải nên chạy lại được an toàn
-- [ ] **Giai đoạn 2 – Transform:** Spark bronze → silver → gold (Delta Lake), trả lời câu hỏi 1–3
+- [x] **Giai đoạn 2 – Transform:** Spark bronze → silver → gold (Delta Lake)
+  - `bronze_to_silver`: 1.840.730 dòng theo giờ, partition theo `year`, nạp bằng `MERGE` (chạy lại: 0 dòng chèn thêm, không trùng)
+  - `silver_to_gold`: `dim_location` (10), `dim_date` (7.670), `fact_weather_daily` (76.700); dim ghi đè, fact `MERGE` theo khóa
+  - Kiểm tra chất lượng trước khi ghi: số dòng, trùng khóa, thứ tự `temp_min ≤ temp_mean ≤ temp_max`, đủ 24 giờ/ngày, toàn vẹn tham chiếu fact → dim (`left_anti` join)
+- [ ] **Phân tích câu hỏi 1–3** trên gold
 - [ ] **Giai đoạn 3 – Orchestration:** DAG backfill + DAG hằng ngày, sinh báo cáo HTML
 - [ ] **Giai đoạn 4 – Streaming:** Kafka producer + Spark Streaming phát cảnh báo
 - [ ] **Giai đoạn 5 – Hoàn thiện:** câu hỏi 4–6, star schema, kiểm tra chất lượng dữ liệu
