@@ -28,6 +28,7 @@ x-airflow-common: &airflow-common
     - ./spark/jobs:/opt/spark-jobs
     - ./data:/opt/data
     - ./kafka:/opt/kafka-scripts
+    - ./ingest:/opt/ingest   # DAG GĐ3 gọi fetch_history.py, hdfs_upload.py
   user: "${AIRFLOW_UID:-50000}:0"
 
 x-hadoop-common: &hadoop-common
@@ -173,7 +174,9 @@ services:
   airflow-init:
     <<: *airflow-common
     container_name: airflow-init
-    command: version
+    # entrypoint migrate DB + tạo user trước, rồi chạy lệnh này.
+    # Pool open_meteo 1 slot: các task gọi Open-Meteo chạy lần lượt (giới hạn 5.000 lượt/giờ)
+    command: ["bash", "-c", "airflow pools set open_meteo 1 'Open-Meteo, 1 request mot luc'"]
     environment:
       <<: *airflow-env
       _AIRFLOW_DB_MIGRATE: "true"
