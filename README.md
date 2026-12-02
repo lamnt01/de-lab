@@ -168,7 +168,7 @@ de-lab/
   - Kiểm tra chất lượng trước khi ghi: số dòng, trùng khóa, thứ tự `temp_min ≤ temp_mean ≤ temp_max`, đủ 24 giờ/ngày, toàn vẹn tham chiếu fact → dim (`left_anti` join)
 - [ ] **Giai đoạn 3 – Orchestration:** DAG backfill + DAG hằng ngày, sinh báo cáo HTML
 - [ ] **Giai đoạn 4 – Streaming:** Kafka producer + Spark Streaming phát cảnh báo
-- [ ] **Giai đoạn 5 – Hoàn thiện:** trả lời 6 câu hỏi phân tích, star schema, kiểm tra chất lượng dữ liệu
+- [ ] **Giai đoạn 5 – Hoàn thiện:** star schema, kiểm tra chất lượng dữ liệu
 
 ## 💡 Bài học
 
