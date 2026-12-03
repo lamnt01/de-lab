@@ -108,6 +108,12 @@ services:
               "spark://spark-master:7077", "--cores", "2", "--memory", "2g"]
     environment:
       SPARK_WORKER_DIR: /tmp/spark-work
+      # Mỗi app để lại ~180 MB (jar Delta/Kafka + log executor) trong SPARK_WORKER_DIR và không tự xóa
+      # -> Codespace 32 GB đầy ổ. Bật dọn: 10 phút quét 1 lần, xóa thư mục của app đã kết thúc > 1 giờ.
+      SPARK_WORKER_OPTS: >-
+        -Dspark.worker.cleanup.enabled=true
+        -Dspark.worker.cleanup.interval=600
+        -Dspark.worker.cleanup.appDataTtl=3600
       PYSPARK_PYTHON: python3
       SPARK_CONF_DIR: /opt/spark-conf
     depends_on: [spark-master]
