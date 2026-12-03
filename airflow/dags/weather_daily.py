@@ -96,7 +96,19 @@ with DAG(
         conf=SPARK_CONF,
         application_args=["--date", DAY],
     )
+
+    # GĐ3e – TODO 6: task `report` chạy spark/jobs/report_daily.py --date DAY
+    #   (SparkSubmitOperator giống 2 task trên), đặt sau gold: ... >> gold >> report
+    #   Kết quả: data/reports/<DAY>.html trên máy
+
+    report = SparkSubmitOperator(
+        task_id="report",
+        conn_id="spark_default",
+        application="/opt/spark-jobs/report_daily.py",
+        name="report",
+        conf=SPARK_CONF,
+        application_args=["--date", DAY],
+    )
+
     # TODO 5: fetch >> upload >> silver >> gold
-    #
-    # Nhớ: mọi task và dòng >> phải thụt vào trong khối `with DAG`
-    fetch >> upload >> silver >> gold
+    fetch >> upload >> silver >> gold >> report
