@@ -85,7 +85,7 @@ with DAG(
 
     fetch = BashOperator.partial(task_id="fetch", pool="open_meteo").expand(
         bash_command=[
-            f"python {INGEST}/fetch_history.py --cities {slug} --start-year {YEAR} --end-year {YEAR}"
+            f"python -u {INGEST}/fetch_history.py --cities {slug} --start-year {YEAR} --end-year {YEAR}"
             for slug in SLUGS
         ]
     )
@@ -94,7 +94,7 @@ with DAG(
     #   (nhớ ngoặc kép quanh pattern: không có thì bash tự mở rộng dấu *)
     upload = BashOperator(
         task_id="upload",
-        bash_command=f'python {INGEST}/hdfs_upload.py --src {LANDING} --dst {BRONZE} --pattern "city=*/year={YEAR}/data.json"',
+        bash_command=f'python -u {INGEST}/hdfs_upload.py --src {LANDING} --dst {BRONZE} --pattern "city=*/year={YEAR}/data.json"',
     )
 
     # TODO 4: 2 task SparkSubmitOperator: bronze_to_silver và silver_to_gold

@@ -70,12 +70,12 @@ with DAG(
     fetch = BashOperator(
         task_id="fetch",
         pool="open_meteo",
-        bash_command=f"python {INGEST}/fetch_history.py --date {DAY}",
+        bash_command=f"python -u {INGEST}/fetch_history.py --date {DAY}",
     )
     # TODO 3: upload — giống backfill nhưng đổi --src/--dst/--pattern sang partition date={DAY}
     upload = BashOperator(
         task_id="upload",
-        bash_command=f'python {INGEST}/hdfs_upload.py --src {LANDING} --dst {BRONZE} --pattern "city=*/date={DAY}/data.json"',
+        bash_command=f'python -u {INGEST}/hdfs_upload.py --src {LANDING} --dst {BRONZE} --pattern "city=*/date={DAY}/data.json"',
     )
     # TODO 4: bronze_to_silver và silver_to_gold với application_args=["--date", DAY]
 
