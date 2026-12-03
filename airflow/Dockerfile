@@ -1,4 +1,4 @@
-# Python 3.10 để khớp với Python trên Spark worker (image Spark 3.5.3 chạy Ubuntu 22.04)
+# Python 3.10 để khớp với Python trên Spark worker (image spark:3.5.3-java17-python3 chạy Ubuntu 22.04)
 FROM apache/airflow:2.10.5-python3.10
 
 USER root

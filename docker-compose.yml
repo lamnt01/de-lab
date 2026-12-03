@@ -81,7 +81,7 @@ services:
 
   # ---------------- Spark ----------------
   spark-master:
-    image: spark:3.5.3-python3
+    image: spark:3.5.3-java17-python3   # Ubuntu 22.04 -> Python 3.10, khớp driver trong Airflow
     profiles: ["spark", "all"]
     hostname: spark-master
     container_name: spark-master
@@ -99,7 +99,7 @@ services:
       - ./data:/opt/data
 
   spark-worker:
-    image: spark:3.5.3-python3
+    image: spark:3.5.3-java17-python3   # Ubuntu 22.04 -> Python 3.10, khớp driver trong Airflow
     profiles: ["spark", "all"]
     hostname: spark-worker
     container_name: spark-worker
