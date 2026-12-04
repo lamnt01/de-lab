@@ -9,7 +9,7 @@ Pipeline dữ liệu end-to-end phân tích **khí hậu 20 năm (2005–2025)**
 ![Airflow](https://img.shields.io/badge/Airflow-2.10.5-017CEE?logo=apacheairflow&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker_Compose-2496ED?logo=docker&logoColor=white)
 
-> 🚧 **Đang phát triển.** Đã xong hạ tầng, ingest dữ liệu lịch sử vào HDFS bronze và transform bronze → silver → gold (Delta Lake); tiếp theo là orchestration bằng Airflow. Tiến độ chi tiết ở mục [Lộ trình](#️-lộ-trình).
+> 🚧 **Đang phát triển.** Đã xong hạ tầng, ingest dữ liệu lịch sử vào HDFS bronze, transform bronze → silver → gold (Delta Lake) và orchestration bằng Airflow (backfill + pipeline hằng ngày + báo cáo HTML); tiếp theo là streaming cảnh báo với Kafka. Tiến độ chi tiết ở mục [Lộ trình](#️-lộ-trình).
 
 ## ✨ Điểm nổi bật
 
@@ -166,7 +166,9 @@ de-lab/
   - `bronze_to_silver`: 1.840.730 dòng theo giờ, partition theo `year`, nạp bằng `MERGE` (chạy lại: 0 dòng chèn thêm, không trùng)
   - `silver_to_gold`: `dim_location` (10), `dim_date` (7.670), `fact_weather_daily` (76.700); dim ghi đè, fact `MERGE` theo khóa
   - Kiểm tra chất lượng trước khi ghi: số dòng, trùng khóa, thứ tự `temp_min ≤ temp_mean ≤ temp_max`, đủ 24 giờ/ngày, toàn vẹn tham chiếu fact → dim (`left_anti` join)
-- [ ] **Giai đoạn 3 – Orchestration:** DAG backfill + DAG hằng ngày, sinh báo cáo HTML
+- [x] **Giai đoạn 3 – Orchestration:** DAG backfill + DAG hằng ngày, sinh báo cáo HTML
+  - `weather_backfill` (mỗi năm 1 run, `catchup`, `depends_on_past`): fetch chia theo 10 thành phố bằng dynamic task mapping, pool `open_meteo` 1 slot để gọi API lần lượt → upload WebHDFS → `bronze_to_silver --year` → `silver_to_gold --year`. Đã chạy thật 2005–2006 (3.650 dòng fact mỗi năm, kiểm tra chất lượng đạt); các năm còn lại chạy sau (~15 phút/năm)
+  - `weather_daily` (`@daily`, ngày D = `ds − 7` vì ERA5 trễ ~6 ngày): fetch → upload → silver → gold → `report_daily` xuất `data/reports/<D>.html` (so với trung bình cùng tháng 2005–2025, cảnh báo nắng nóng / mưa to / lệch nhiệt). Catchup 9 run (D = 18–26/11/2026) đều thành công, ~12 phút/run
 - [ ] **Giai đoạn 4 – Streaming:** Kafka producer + Spark Streaming phát cảnh báo
 - [ ] **Giai đoạn 5 – Hoàn thiện:** star schema, kiểm tra chất lượng dữ liệu
 
@@ -191,6 +193,9 @@ Những lỗi và điều bất ngờ gặp khi dựng và chạy pipeline, kèm
 | Job batch chờ mãi không được cấp core | App streaming không giới hạn `spark.cores.max` chiếm hết core của cụm standalone | Đặt `spark.cores.max` cho app streaming |
 | Lỗi lệch phiên bản Python giữa driver và executor | Driver chạy trong container Airflow, executor chạy trên Spark worker | Cùng Python 3.10 ở cả 2 phía: image Airflow `python3.10` + image Spark `3.5.3-java17-python3` (Ubuntu 22.04; tag `3.5.3-python3` là Ubuntu 20.04, Python 3.8). Lỗi chỉ lộ ra khi job cần Python worker trên executor; đặt `spark.driver.host=airflow-scheduler` |
 | Log Airflow hiện `***-scheduler` thay cho `airflow-scheduler` | Airflow che mọi chuỗi trùng với mật khẩu (`airflow`) | Không phải lỗi, chỉ là cơ chế che thông tin nhạy cảm |
+| Log task Airflow không hiện gì cho tới khi script Python chạy xong | Python buffer `stdout` khi không ghi ra terminal | Chạy `python -u` trong `BashOperator` (hoặc đặt `PYTHONUNBUFFERED=1`) |
+| Spark ghi HDFS lỗi: *could only be written to 0 of the 1 minReplication nodes … 1 node(s) are excluded* | Ổ Codespace (32 GB) đầy: datanode lưu block trên cùng ổ với Docker, còn ít hơn ~1 block trống thì namenode loại datanode. Thủ phạm chính: mỗi Spark app để lại ~180 MB (jar + log) trong `SPARK_WORKER_DIR` | Dọn image và build cache cũ (`docker builder prune -af`), bật `spark.worker.cleanup.*` (xóa thư mục app đã kết thúc > 1 giờ). Gold không hỏng nhờ Delta atomic, chỉ cần chạy lại task |
+| Task `up_for_retry` mãi không chạy lại | DAG đang bị pause: scheduler vẫn sống nhưng không xếp lịch task nào | Kiểm tra cột `paused` trong `airflow dags list`, `unpause` rồi chạy lại |
 | Sau khi Codespace thức dậy, container báo `Exited (128)`: *container with given ID already exists* | Docker daemon khởi động lại đột ngột, chính sách `restart` không bật lại được container | `docker compose --profile ... up -d` (không dùng `down` vì HDFS lưu trong container, `down` là mất dữ liệu) |
 
 ## 📚 Nguồn dữ liệu
