@@ -32,7 +32,6 @@ Dừng: Ctrl+C (KHÔNG phải Ctrl+Z). Chạy lại sẽ đọc tiếp từ offs
 """
 
 import argparse
-from asyncio.windows_events import NULL
 
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
