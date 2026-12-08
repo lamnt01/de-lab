@@ -9,5 +9,7 @@
             "source.organizeImports": "explicit"
         }
     },
-    "python.analysis.autoImportCompletions": true
+    "python.analysis.autoImportCompletions": true,
+    // Script trong kafka/ và DAG import cities.py bằng sys.path.insert -> chỉ cho Pylance biết thư mục này
+    "python.analysis.extraPaths": ["ingest"]
 }
