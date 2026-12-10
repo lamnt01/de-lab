@@ -124,6 +124,23 @@ docker exec -it spark-master /opt/spark/bin/spark-submit /opt/spark-jobs/stream_
 Kafka connector và Delta Lake đã khai báo trong `spark/conf/spark-defaults.conf` (`spark.jars.packages`).
 Đừng thêm `--packages` trên dòng lệnh: nó ghi đè giá trị trong file cấu hình, job sẽ mất Delta Lake hoặc Kafka.
 
+### GĐ4: cảnh báo thời tiết real-time (cần profile hadoop, spark, kafka; tắt airflow cho đủ RAM)
+Chạy trong terminal Codespace, mỗi bước 1 terminal riêng:
+```bash
+# 1. tạo topic (1 lần)
+for t in weather.current weather.alerts; do
+  docker exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092     --create --if-not-exists --topic $t --partitions 3 --replication-factor 1
+done
+# 2. producer (bỏ --demo để lấy dữ liệu thật 15 phút/lần)
+python -u kafka/weather_producer.py --demo
+# 3. job streaming (--demo: window 1 phút, watermark 30 giây)
+docker exec -it spark-master /opt/spark/bin/spark-submit /opt/spark-jobs/stream_alerts.py --demo
+# 4. xem cảnh báo (hoặc Kafka UI cổng 8085)
+docker exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:9092   --topic weather.alerts --from-beginning --property print.key=true
+```
+Dừng bằng Ctrl+C: job streaming trước, producer sau. Đổi giữa `--demo` và chế độ thật thì xóa checkpoint trước:
+`docker exec namenode hdfs dfs -rm -r -f /lake/_checkpoints/stream_alerts`.
+
 ### Delta Lake: kiểm tra lakehouse (cần profile hadoop và spark)
 ```powershell
 docker exec -it spark-master /opt/spark/bin/spark-submit /opt/spark-jobs/delta_smoke.py

@@ -9,7 +9,7 @@ Pipeline dữ liệu end-to-end phân tích **khí hậu 20 năm (2005–2025)**
 ![Airflow](https://img.shields.io/badge/Airflow-2.10.5-017CEE?logo=apacheairflow&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker_Compose-2496ED?logo=docker&logoColor=white)
 
-> 🚧 **Đang phát triển.** Đã xong hạ tầng, ingest dữ liệu lịch sử vào HDFS bronze, transform bronze → silver → gold (Delta Lake) và orchestration bằng Airflow (backfill + pipeline hằng ngày + báo cáo HTML); tiếp theo là streaming cảnh báo với Kafka. Tiến độ chi tiết ở mục [Lộ trình](#️-lộ-trình).
+> 🚧 **Đang phát triển.** Đã xong hạ tầng, ingest dữ liệu lịch sử vào HDFS bronze, transform bronze → silver → gold (Delta Lake) orchestration bằng Airflow (backfill + pipeline hằng ngày + báo cáo HTML) và streaming cảnh báo với Kafka + Spark Structured Streaming; tiếp theo là hoàn thiện (câu hỏi phân tích, kiểm tra chất lượng dữ liệu). Tiến độ chi tiết ở mục [Lộ trình](#️-lộ-trình).
 
 ## ✨ Điểm nổi bật
 
@@ -169,7 +169,10 @@ de-lab/
 - [x] **Giai đoạn 3 – Orchestration:** DAG backfill + DAG hằng ngày, sinh báo cáo HTML
   - `weather_backfill` (mỗi năm 1 run, `catchup`, `depends_on_past`): fetch chia theo 10 thành phố bằng dynamic task mapping, pool `open_meteo` 1 slot để gọi API lần lượt → upload WebHDFS → `bronze_to_silver --year` → `silver_to_gold --year`. Đã chạy thật 2005–2006 (3.650 dòng fact mỗi năm, kiểm tra chất lượng đạt); các năm còn lại chạy sau (~15 phút/năm)
   - `weather_daily` (`@daily`, ngày D = `ds − 7` vì ERA5 trễ ~6 ngày): fetch → upload → silver → gold → `report_daily` xuất `data/reports/<D>.html` (so với trung bình cùng tháng 2005–2025, cảnh báo nắng nóng / mưa to / lệch nhiệt). Catchup 9 run (D = 18–26/11/2026) đều thành công, ~12 phút/run
-- [ ] **Giai đoạn 4 – Streaming:** Kafka producer + Spark Streaming phát cảnh báo
+- [x] **Giai đoạn 4 – Streaming:** Kafka producer + Spark Streaming phát cảnh báo
+  - `kafka/weather_producer.py`: 1 lượt gọi Forecast API (`current=`) cho cả 10 thành phố → topic `weather.current`, key = thành phố (giữ thứ tự trong partition), `acks=all`. Cờ `--demo` gửi 5 giây/lần, chèn giá trị cực đoan và ~5% message lùi `event_time` 1 giờ để kiểm tra watermark
+  - `spark/jobs/stream_alerts.py`: 1 app, 2 query. (1) ghi **mọi** bản ghi (kể cả trùng, trễ) vào bronze Delta `weather_current`, partition theo ngày. (2) watermark + `dropDuplicatesWithinWatermark` → window theo event time × thành phố → cảnh báo nắng nóng (≥ 35 °C), mưa to (tổng ≥ 30 mm), gió mạnh (giật ≥ 60 km/h) gộp trong mảng `alert_types` → topic `weather.alerts`. `outputMode("append")`: mỗi window phát đúng 1 lần khi đã đóng. Giới hạn `spark.cores.max=1` để job batch vẫn còn core
+  - Chạy thật ở chế độ demo (window 1 phút, watermark 30 giây): ~9 phút, bronze 1.080 bản ghi trong đó 56 bản trễ (≈ 5%) vẫn được giữ, còn cảnh báo không có window nào của các bản trễ (đã bị watermark loại)
 - [ ] **Giai đoạn 5 – Hoàn thiện:** star schema, kiểm tra chất lượng dữ liệu
 
 ## 💡 Bài học
@@ -196,6 +199,7 @@ Những lỗi và điều bất ngờ gặp khi dựng và chạy pipeline, kèm
 | Log task Airflow không hiện gì cho tới khi script Python chạy xong | Python buffer `stdout` khi không ghi ra terminal | Chạy `python -u` trong `BashOperator` (hoặc đặt `PYTHONUNBUFFERED=1`) |
 | Spark ghi HDFS lỗi: *could only be written to 0 of the 1 minReplication nodes … 1 node(s) are excluded* | Ổ Codespace (32 GB) đầy: datanode lưu block trên cùng ổ với Docker, còn ít hơn ~1 block trống thì namenode loại datanode. Thủ phạm chính: mỗi Spark app để lại ~180 MB (jar + log) trong `SPARK_WORKER_DIR` | Dọn image và build cache cũ (`docker builder prune -af`), bật `spark.worker.cleanup.*` (xóa thư mục app đã kết thúc > 1 giờ). Gold không hỏng nhờ Delta atomic, chỉ cần chạy lại task |
 | Task `up_for_retry` mãi không chạy lại | DAG đang bị pause: scheduler vẫn sống nhưng không xếp lịch task nào | Kiểm tra cột `paused` trong `airflow dags list`, `unpause` rồi chạy lại |
+| Job Spark chết ngay trên Linux: `ModuleNotFoundError: asyncio.windows_events` | Pylance (bật auto-import) tự thêm `from asyncio.windows_events import NULL` khi gõ `NULL`, module này chỉ có trên Windows | Xóa import; trong Spark dùng `F.lit(None)` (hoặc `when` không `otherwise`) thay cho NULL. Soát lại phần import trước khi commit |
 | Sau khi Codespace thức dậy, container báo `Exited (128)`: *container with given ID already exists* | Docker daemon khởi động lại đột ngột, chính sách `restart` không bật lại được container | `docker compose --profile ... up -d` (không dùng `down` vì HDFS lưu trong container, `down` là mất dữ liệu) |
 
 ## 📚 Nguồn dữ liệu
