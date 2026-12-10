@@ -1,4 +1,4 @@
-"""Giai đoạn 2 – Phân tích: trả lời câu hỏi 1–3 trên gold (star schema).
+"""GĐ5 – Phân tích: trả lời câu hỏi 1–3 trên gold (star schema).
 
 Vào : /lake/gold/fact_weather_daily   (1 dòng = 1 thành phố x 1 ngày, 76.700 dòng)
       /lake/gold/dim_location         (10 dòng: city, city_name, region...)
@@ -40,6 +40,7 @@ def read_star(spark: SparkSession) -> DataFrame:
     #     Chỉ select các cột cần từ dim (city_name, region / month) để không bị trùng tên cột "year"
     #     (fact và dim_date đều có year -> join xong gọi F.col("year") sẽ lỗi AMBIGUOUS_REFERENCE)
     #   - Dim nhỏ -> F.broadcast(...) để Spark không phải shuffle fact
+    #   - GĐ5: fact giờ có thêm vài ngày 2026 từ DAG daily -> lọc year trong [2005, 2025]
     #   Tự kiểm tra: count() vẫn là 76.700? Nếu nhiều hơn -> join bị nhân dòng (khóa dim trùng);
     #   ít hơn -> có khóa trong fact không tìm thấy ở dim (inner join làm rơi dòng).
     raise NotImplementedError("TODO 1")
