@@ -43,7 +43,19 @@ def read_star(spark: SparkSession) -> DataFrame:
     #   - GĐ5: fact giờ có thêm vài ngày 2026 từ DAG daily -> lọc year trong [2005, 2025]
     #   Tự kiểm tra: count() vẫn là 76.700? Nếu nhiều hơn -> join bị nhân dòng (khóa dim trùng);
     #   ít hơn -> có khóa trong fact không tìm thấy ở dim (inner join làm rơi dòng).
-    raise NotImplementedError("TODO 1")
+    fact = spark.read.format("delta").load(FACT_DAILY)
+    dim_location = (
+        spark.read.format("delta")
+        .load(DIM_LOCATION)
+        .select("location_key", "city_name", "region")
+    )
+    dim_date = spark.read.format("delta").load(DIM_DATE).select("date_key", "month")
+
+    return (
+        fact.join(F.broadcast(dim_location), on="location_key")
+        .join(F.broadcast(dim_date), on="date_key")
+        .filter(F.col("year").between(EARLY_YEARS[0], LATE_YEARS[1]))
+    )
 
 
 def q1_warming(star: DataFrame) -> DataFrame:
@@ -67,7 +79,35 @@ def q1_warming(star: DataFrame) -> DataFrame:
     #   Bước 4 – delta_c: KHÔNG tính trong cùng agg với temp_early/temp_late
     #     (alias trong agg chưa tồn tại khi agg đang chạy) -> .withColumn sau agg
     #   Làm tròn 2 chữ số: F.round(..., 2)
-    raise NotImplementedError("TODO 2")
+
+    b1 = star.groupBy("city_name", "region", "year").agg(
+        F.avg("temp_mean").alias("temp_year")
+    )
+
+    b2 = b1.groupBy("city_name", "region").agg(
+        F.round(
+            F.avg(
+                F.when(
+                    F.col("year").between(EARLY_YEARS[0], EARLY_YEARS[1]),
+                    F.col("temp_year"),
+                )
+            ),
+            2,
+        ).alias("temp_early"),
+        F.round(
+            F.avg(
+                F.when(
+                    F.col("year").between(LATE_YEARS[0], LATE_YEARS[1]),
+                    F.col("temp_year"),
+                )
+            ),
+            2,
+        ).alias("temp_late"),
+        F.round(F.regr_slope("temp_year", "year") * 10, 2).alias("slope_c_per_decade"),
+    )
+    return b2.withColumn(
+        "delta_c", F.round(F.col("temp_late") - F.col("temp_early"), 2)
+    ).orderBy(F.desc("delta_c"))
 
 
 def q2_hot_days(star: DataFrame) -> tuple[DataFrame, DataFrame]:
@@ -87,7 +127,38 @@ def q2_hot_days(star: DataFrame) -> tuple[DataFrame, DataFrame]:
     #       -> vì đếm bằng sum trên dữ liệu đủ ngày nên tự có; nghĩ xem nếu filter(is_hot_day) trước
     #          rồi count thì Đà Lạt sẽ ra sao?
     #   trend: tái dùng kỹ thuật ở TODO 2 (avg có điều kiện + regr_slope) trên per_year
-    raise NotImplementedError("TODO 3")
+
+    per_year = star.groupBy("city_name", "year").agg(
+        F.sum(F.col("is_hot_day").cast("int")).alias("n_hot_days")
+    )
+
+    trend = per_year.groupBy("city_name").agg(
+        F.round(
+            F.avg(
+                F.when(
+                    F.col("year").between(EARLY_YEARS[0], EARLY_YEARS[1]),
+                    F.col("n_hot_days"),
+                )
+            ),
+            2,
+        ).alias("hot_early"),
+        F.round(
+            F.avg(
+                F.when(
+                    F.col("year").between(LATE_YEARS[0], LATE_YEARS[1]),
+                    F.col("n_hot_days"),
+                )
+            ),
+            2,
+        ).alias("hot_late"),
+        F.round(F.regr_slope("n_hot_days", "year") * 10, 2).alias(
+            "slope_days_per_decade"
+        ),
+    )
+
+    return per_year, trend.withColumn(
+        "delta_hot", F.round(F.col("hot_late") - F.col("hot_early"), 2)
+    ).orderBy(F.desc("slope_days_per_decade"))
 
 
 def q3_rainy_season(star: DataFrame) -> tuple[DataFrame, DataFrame]:
@@ -112,7 +183,22 @@ def q3_rainy_season(star: DataFrame) -> tuple[DataFrame, DataFrame]:
     #       rồi join với phần rainy_months theo region
     #       (cách khác: F.max_by("month", "rain_mm") trong cùng 1 agg -> gọn hơn, thử cả hai)
     #   Điều đó nói gì về việc chọn cột để gom nhóm?
-    raise NotImplementedError("TODO 4")
+    monthly = (
+        star.groupBy("region", "city_name", "year", "month")
+        .agg(F.round(F.sum("precipitation_sum"), 1).alias("rain_month"))
+        .groupBy("region", "month")
+        .agg(F.round(F.avg("rain_month"), 1).alias("rain_mm"))
+    )
+
+    season = monthly.groupBy("region").agg(
+        F.array_sort(
+            F.collect_list(F.when(F.col("rain_mm") >= RAINY_MONTH_MM, F.col("month")))
+        ).alias("rainy_months"),
+        F.max_by("month", "rain_mm").alias("peak_month"),
+        F.max("rain_mm").alias("peak_rain_mm"),
+    )
+
+    return monthly, season
 
 
 def main() -> None:
@@ -140,6 +226,9 @@ def main() -> None:
     # TODO 5 (nhỏ): in monthly dạng bảng 3 miền x 12 tháng cho dễ đọc
     #   Gợi ý: monthly.groupBy("region").pivot("month", list(range(1, 13))).agg(F.first("rain_mm"))
     #   (truyền sẵn danh sách giá trị pivot -> Spark không phải chạy thêm 1 job để tìm giá trị distinct)
+    monthly.groupBy("region").pivot("month", list(range(1, 13))).agg(
+        F.first("rain_mm")
+    ).orderBy("region").show(truncate=False)
 
     spark.stop()
 
