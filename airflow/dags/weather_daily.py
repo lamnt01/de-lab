@@ -118,6 +118,7 @@ with DAG(
         conn_id="spark_default",
         application="/opt/spark-jobs/dq_checks.py",
         name="dq",
+        retries=0,
         conf=SPARK_CONF,
     )
 
