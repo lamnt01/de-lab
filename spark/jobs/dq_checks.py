@@ -56,7 +56,14 @@ def check_unique_key(fact: DataFrame) -> dict:
     """Không trùng khóa (location_key, date_key)."""
     # TODO 1: đếm tổng số dòng và số khóa distinct trong 1 lần agg
     #   observed = số dòng bị trùng (total - distinct), expected = 0, severity ERROR
-    raise NotImplementedError("TODO 1")
+
+    row = fact.agg(
+        F.count("*").alias("total"),
+        F.count_distinct("location_key", "date_key").alias("distinct"),
+    ).first()
+
+    observed = row["total"] - row["distinct"]  # type: ignore
+    return result("unique_key", "fact_weather_daily", ERROR, observed, 0, observed == 0)
 
 
 def check_completeness(fact: DataFrame) -> dict:
@@ -65,13 +72,43 @@ def check_completeness(fact: DataFrame) -> dict:
     #   - groupBy location_key, year -> n_days
     #   - số ngày mong đợi của năm: F.datediff(F.make_date(year + 1, 1, 1), F.make_date(year, 1, 1))
     #   - observed = số cặp (thành phố, năm) thiếu ngày, expected = 0, severity ERROR
-    raise NotImplementedError("TODO 2")
+
+    observed = (
+        fact.groupBy("location_key", "year")
+        .agg(
+            F.count("*").alias("n_day"),
+        )
+        .withColumn(
+            "expected_days",
+            F.datediff(
+                F.make_date((F.col("year") + 1), F.lit(1), F.lit(1)),
+                F.make_date(F.col("year"), F.lit(1), F.lit(1)),
+            ),
+        )
+        .filter(
+            F.col("year").between(FIRST_YEAR, LAST_YEAR)
+            & (F.col("n_day") != F.col("expected_days"))
+        )
+        .count()
+    )
+
+    return result(
+        "completeness", "fact_weather_daily", ERROR, observed, 0, observed == 0
+    )
 
 
 def check_year_coverage(fact: DataFrame) -> dict:
     """Đủ cả LAST_YEAR - FIRST_YEAR + 1 năm chưa (backfill xong chưa)."""
     # TODO 3: số năm distinct trong [FIRST_YEAR, LAST_YEAR]; severity WARN
-    raise NotImplementedError("TODO 3")
+    row = (
+        fact.filter(F.col("year").between(FIRST_YEAR, LAST_YEAR))
+        .agg(F.count_distinct("year").alias("n_years"))
+        .first()
+    )
+    observed = row["n_years"] - (LAST_YEAR - FIRST_YEAR + 1)  # type: ignore
+    return result(
+        "year_coverage", "fact_weather_daily", WARN, observed, 0, observed == 0
+    )
 
 
 def check_valid_values(fact: DataFrame) -> dict:
@@ -79,7 +116,25 @@ def check_valid_values(fact: DataFrame) -> dict:
     # TODO 4: đếm số dòng vi phạm ÍT NHẤT 1 điều kiện (gộp bằng |), severity ERROR
     #   Gợi ý: viết điều kiện "hợp lệ" rồi lấy ~ (phủ định); cột null cũng phải tính là vi phạm
     #   -> F.coalesce(điều_kiện_hợp_lệ, F.lit(False))
-    raise NotImplementedError("TODO 4")
+    row = fact.agg(
+        F.sum(
+            ~F.coalesce(
+                F.col("temp_min").between(TEMP_RANGE[0], TEMP_RANGE[1])
+                & F.col("temp_mean").between(TEMP_RANGE[0], TEMP_RANGE[1])
+                & F.col("temp_max").between(TEMP_RANGE[0], TEMP_RANGE[1])
+                & F.col("temp_mean").between(F.col("temp_min"), F.col("temp_max"))
+                & F.col("precipitation_sum").between(PRECIP_RANGE[0], PRECIP_RANGE[1])
+                & F.col("wind_max").between(WIND_RANGE[0], WIND_RANGE[1])
+                & ((F.col("n_hours") == 24) | (F.col("date_key") == FIRST_DATE_KEY)),
+                F.lit(False),
+            ).cast("int")
+        ).alias("invalid_row")
+    ).first()
+
+    observed = row["invalid_row"]  # type: ignore
+    return result(
+        "valid_values", "fact_weather_daily", ERROR, observed, 0, observed == 0
+    )
 
 
 def check_referential_integrity(
@@ -87,13 +142,29 @@ def check_referential_integrity(
 ) -> dict:
     """Mọi khóa trong fact đều có trong dim."""
     # TODO 5: left_anti với từng dim, observed = tổng số dòng mồ côi, severity ERROR
-    raise NotImplementedError("TODO 5")
+    row_location = fact.join(dim_location, on="location_key", how="left_anti").count()
+    row_date = fact.join(dim_date, on="date_key", how="left_anti").count()
+
+    observed = row_location + row_date
+
+    return result(
+        "referential_integrity", "fact_weather_daily", ERROR, observed, 0, observed == 0
+    )
 
 
 def check_silver_gold_reconcile(silver: DataFrame, fact: DataFrame) -> dict:
     """Số (thành phố, ngày) ở silver phải bằng số dòng fact (không mất / thừa ngày khi lên gold)."""
     # TODO 6: silver countDistinct("city", "date_local") so với fact.count(); severity ERROR
-    raise NotImplementedError("TODO 6")
+    row_silver = silver.agg(
+        F.count_distinct("city", "date_local").alias("n_row")
+    ).first()
+    row_fact = fact.count()
+
+    observed = row_fact - row_silver["n_row"]  # type: ignore
+
+    return result(
+        "silver_gold_reconcile", "fact_weather_daily", ERROR, observed, 0, observed == 0
+    )
 
 
 def check_freshness(dim_date: DataFrame, fact: DataFrame) -> dict:
@@ -102,7 +173,23 @@ def check_freshness(dim_date: DataFrame, fact: DataFrame) -> dict:
     #   - lấy max(full_date) của fact (join dim_date theo date_key)
     #   - observed = số ngày từ đó tới hôm nay (F.datediff(F.current_date(), ...))
     #   - passed khi observed <= FRESHNESS_DAYS, severity WARN
-    raise NotImplementedError("TODO 7")
+    row = (
+        fact.join(dim_date, on="date_key")
+        .agg(
+            F.max("full_date").alias("max_date"),
+        )
+        .withColumn("observed", F.datediff(F.current_date(), F.col("max_date")))
+        .first()
+    )
+
+    return result(
+        "freshness",
+        "fact_weather_daily",
+        WARN,
+        row["observed"],  # type: ignore
+        f"<= {FRESHNESS_DAYS}",
+        row["observed"] <= FRESHNESS_DAYS,  # type: ignore
+    )
 
 
 def main() -> None:
