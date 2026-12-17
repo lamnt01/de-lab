@@ -9,7 +9,7 @@ Pipeline dữ liệu end-to-end phân tích **khí hậu 20 năm (2005–2025)**
 ![Airflow](https://img.shields.io/badge/Airflow-2.10.5-017CEE?logo=apacheairflow&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker_Compose-2496ED?logo=docker&logoColor=white)
 
-> 🚧 **Đang phát triển.** Đã xong hạ tầng, ingest dữ liệu lịch sử vào HDFS bronze, transform bronze → silver → gold (Delta Lake) orchestration bằng Airflow (backfill + pipeline hằng ngày + báo cáo HTML) và streaming cảnh báo với Kafka + Spark Structured Streaming; tiếp theo là hoàn thiện (câu hỏi phân tích, kiểm tra chất lượng dữ liệu). Tiến độ chi tiết ở mục [Lộ trình](#️-lộ-trình).
+> ✅ **Đã hoàn thành 5 giai đoạn.** Gồm hạ tầng, ingest dữ liệu lịch sử vào HDFS bronze, transform bronze → silver → gold (Delta Lake), orchestration bằng Airflow (backfill + pipeline hằng ngày + báo cáo HTML), streaming cảnh báo với Kafka + Spark Structured Streaming, trả lời 6 câu hỏi phân tích và kiểm tra chất lượng dữ liệu tự động. Tiến độ chi tiết ở mục [Lộ trình](#️-lộ-trình).
 
 ## ✨ Điểm nổi bật
 
@@ -61,14 +61,21 @@ flowchart LR
 
 | # | Câu hỏi | Kết quả |
 |---|---|---|
-| 1 | Mỗi thành phố đã nóng lên bao nhiêu °C trong 20 năm? | _đang thực hiện_ |
-| 2 | Số ngày nắng nóng ≥ 35°C mỗi năm có xu hướng tăng không? | _đang thực hiện_ |
-| 3 | Mùa mưa ba miền Bắc – Trung – Nam lệch nhau thế nào? | _đang thực hiện_ |
-| 4 | Các đợt mưa cực đoan (> 100 mm/ngày) xảy ra khi nào? | _đang thực hiện_ |
-| 5 | Tháng nào bất thường nhất so với trung bình nhiều năm? | _đang thực hiện_ |
-| 6 | Thành phố nào có thời tiết dễ chịu nhất quanh năm? | _đang thực hiện_ |
+| 1 | Mỗi thành phố đã nóng lên bao nhiêu °C trong 20 năm? | Cả 10 thành phố đều nóng lên **+0,18 → +0,55 °C** (trung bình 2021–2025 so với 2005–2009), xu hướng 0,15–0,40 °C/thập kỷ (`regr_slope`). Nhiều nhất: Nha Trang +0,55, Lào Cai +0,53, Huế +0,47; ít nhất: Buôn Ma Thuột +0,18, Đà Lạt +0,24 |
+| 2 | Số ngày nắng nóng ≥ 35°C mỗi năm có xu hướng tăng không? | **Có, rõ nhất ở miền Trung và miền Bắc:** Đà Nẵng 2,6 → 16,6 ngày/năm, Huế 1,8 → 14,8, Hà Nội 9,0 → 20,2, Nha Trang 0,4 → 9,6 (trung bình 5 năm đầu → 5 năm cuối). TP.HCM gần như không đổi (13,8 → 15,0), Buôn Ma Thuột giảm nhẹ, Đà Lạt chưa từng có ngày ≥ 35 °C |
+| 3 | Mùa mưa ba miền Bắc – Trung – Nam lệch nhau thế nào? | Bắc mưa tháng 4–10, đỉnh **tháng 8** (320 mm); Nam tháng 5–11, đỉnh **tháng 9** (293 mm); Trung mưa muộn nhất, đỉnh **tháng 10** (356 mm) và còn mưa nhiều tới tháng 12 (tháng mưa = lượng mưa trung bình ≥ 100 mm) |
+| 4 | Các đợt mưa cực đoan (> 100 mm/ngày) xảy ra khi nào? | 147 ngày ≥ 100 mm, gộp thành **125 đợt** (ngày liên tiếp, kỹ thuật *gaps and islands*). 118/147 ngày ở miền Trung, dồn vào **tháng 9–11** (86 ngày); miền Nam chỉ 1 ngày. Đợt lớn nhất: Đà Nẵng 22–24/9/2011, 382 mm trong 3 ngày |
+| 5 | Tháng nào bất thường nhất so với trung bình nhiều năm? | **Tháng 3/2011** rét bất thường cả miền Bắc: Lào Cai −4,7 °C (z = −3,4), Hà Nội −4,5 °C, Hải Phòng −4,0 °C so với trung bình cùng tháng 2005–2025. Tính trung bình cả 10 thành phố, tháng nóng bất thường nhất là **4/2024** (+2,7 °C) |
+| 6 | Thành phố nào có thời tiết dễ chịu nhất quanh năm? | **Buôn Ma Thuột**: 63,6% số ngày dễ chịu, 9/12 tháng đạt ≥ 50%. Tiếp theo Nha Trang, Hải Phòng, Cần Thơ (~44%); thấp nhất TP.HCM (32%). Ngày dễ chịu: nhiệt độ trung bình 18–28 °C, cao nhất ≤ 32 °C, mưa < 5 mm |
 
 **Phạm vi:** Hà Nội, Hải Phòng, Lào Cai, Huế, Đà Nẵng, Nha Trang, Đà Lạt, Buôn Ma Thuột, TP.HCM, Cần Thơ.
+
+Dữ liệu: `fact_weather_daily` 2005–2025 (76.700 dòng), tính bằng `spark/jobs/analyze_q1_q3.py` và `analyze_q4_q6.py`.
+
+**Hạn chế cần biết khi đọc kết quả:**
+- **Miền "Trung" gộp cả Tây Nguyên** (Đà Lạt, Buôn Ma Thuột có mùa mưa tháng 5–10) với duyên hải (Huế, Đà Nẵng, Nha Trang, mưa tháng 9–12), nên ở câu 3 miền Trung có "tháng mưa" kéo dài gần cả năm. Tách thêm miền Tây Nguyên trong `dim_location` sẽ cho kết quả sát thực tế hơn.
+- **"Dễ chịu" phụ thuộc định nghĩa:** ngưỡng nhiệt độ trung bình từ 18 °C loại phần lớn số ngày ở Đà Lạt (trung bình năm ~18,5 °C), nên Đà Lạt chỉ xếp thứ 5.
+- Dữ liệu là reanalysis ERA5 (`era5_seamless`, lưới ~9–25 km), không phải số đo trạm khí tượng: giá trị là trung bình một ô lưới, thường thấp hơn đỉnh nhiệt đo tại trạm.
 
 ## 🗂️ Mô hình dữ liệu
 
@@ -167,13 +174,16 @@ de-lab/
   - `silver_to_gold`: `dim_location` (10), `dim_date` (7.670), `fact_weather_daily` (76.700); dim ghi đè, fact `MERGE` theo khóa
   - Kiểm tra chất lượng trước khi ghi: số dòng, trùng khóa, thứ tự `temp_min ≤ temp_mean ≤ temp_max`, đủ 24 giờ/ngày, toàn vẹn tham chiếu fact → dim (`left_anti` join)
 - [x] **Giai đoạn 3 – Orchestration:** DAG backfill + DAG hằng ngày, sinh báo cáo HTML
-  - `weather_backfill` (mỗi năm 1 run, `catchup`, `depends_on_past`): fetch chia theo 10 thành phố bằng dynamic task mapping, pool `open_meteo` 1 slot để gọi API lần lượt → upload WebHDFS → `bronze_to_silver --year` → `silver_to_gold --year`. Đã chạy thật 2005–2006 (3.650 dòng fact mỗi năm, kiểm tra chất lượng đạt); các năm còn lại chạy sau (~15 phút/năm)
+  - `weather_backfill` (mỗi năm 1 run, `catchup`, `depends_on_past`): fetch chia theo 10 thành phố bằng dynamic task mapping, pool `open_meteo` 1 slot để gọi API lần lượt → upload WebHDFS → `bronze_to_silver --year` → `silver_to_gold --year`. Đã nạp đủ 2005–2025 (3.650–3.660 dòng fact mỗi năm, tổng 76.700; kiểm tra chất lượng đạt)
   - `weather_daily` (`@daily`, ngày D = `ds − 7` vì ERA5 trễ ~6 ngày): fetch → upload → silver → gold → `report_daily` xuất `data/reports/<D>.html` (so với trung bình cùng tháng 2005–2025, cảnh báo nắng nóng / mưa to / lệch nhiệt). Catchup 9 run (D = 18–26/11/2026) đều thành công, ~12 phút/run
 - [x] **Giai đoạn 4 – Streaming:** Kafka producer + Spark Streaming phát cảnh báo
   - `kafka/weather_producer.py`: 1 lượt gọi Forecast API (`current=`) cho cả 10 thành phố → topic `weather.current`, key = thành phố (giữ thứ tự trong partition), `acks=all`. Cờ `--demo` gửi 5 giây/lần, chèn giá trị cực đoan và ~5% message lùi `event_time` 1 giờ để kiểm tra watermark
   - `spark/jobs/stream_alerts.py`: 1 app, 2 query. (1) ghi **mọi** bản ghi (kể cả trùng, trễ) vào bronze Delta `weather_current`, partition theo ngày. (2) watermark + `dropDuplicatesWithinWatermark` → window theo event time × thành phố → cảnh báo nắng nóng (≥ 35 °C), mưa to (tổng ≥ 30 mm), gió mạnh (giật ≥ 60 km/h) gộp trong mảng `alert_types` → topic `weather.alerts`. `outputMode("append")`: mỗi window phát đúng 1 lần khi đã đóng. Giới hạn `spark.cores.max=1` để job batch vẫn còn core
   - Chạy thật ở chế độ demo (window 1 phút, watermark 30 giây): ~9 phút, bronze 1.080 bản ghi trong đó 56 bản trễ (≈ 5%) vẫn được giữ, còn cảnh báo không có window nào của các bản trễ (đã bị watermark loại)
-- [ ] **Giai đoạn 5 – Hoàn thiện:** star schema, kiểm tra chất lượng dữ liệu
+- [x] **Giai đoạn 5 – Hoàn thiện:** trả lời câu hỏi phân tích trên star schema, kiểm tra chất lượng dữ liệu tự động
+  - `analyze_q1_q3.py`, `analyze_q4_q6.py`: join `fact_weather_daily` với 2 dim (broadcast join), trả lời 6 câu hỏi ở mục [Câu hỏi phân tích](#-câu-hỏi-phân-tích). Kỹ thuật: tổng hợp có điều kiện, `regr_slope` cho xu hướng, pivot miền × tháng, *gaps and islands* gom ngày mưa liên tiếp thành đợt, z-score so với trung bình cùng tháng
+  - `dq_checks.py`: 7 kiểm tra trên gold, ghi lịch sử vào bảng Delta `gold/dq_results`. ERROR (dừng DAG): trùng khóa, mỗi thành phố đủ 365/366 ngày mỗi năm, giá trị trong khoảng hợp lý (nhiệt độ −10…45 °C, mưa 0…500 mm, gió 0…250 km/h, `temp_min ≤ temp_mean ≤ temp_max`, đủ 24 giờ), toàn vẹn tham chiếu fact → dim, đối soát số (thành phố, ngày) giữa silver và gold. WARN: đủ năm 2005–2025, độ tươi (ngày mới nhất cách hôm nay ≤ 9 ngày)
+  - Gắn `dq_checks` vào `weather_daily` giữa gold và report. Lần chạy đầu bắt được 1 lỗi thật: gold thiếu ngày 27/11/2026 (silver có) do job bị dừng giữa chừng → chạy lại, cả 7 kiểm tra đạt. Catchup 22 run (D = 18/11 → 9/12/2026) đều thành công
 
 ## 💡 Bài học
 
