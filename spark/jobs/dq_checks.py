@@ -118,15 +118,21 @@ def check_valid_values(fact: DataFrame) -> dict:
     #   -> F.coalesce(điều_kiện_hợp_lệ, F.lit(False))
     row = fact.agg(
         F.sum(
-            ~F.coalesce(
-                F.col("temp_min").between(TEMP_RANGE[0], TEMP_RANGE[1])
-                & F.col("temp_mean").between(TEMP_RANGE[0], TEMP_RANGE[1])
-                & F.col("temp_max").between(TEMP_RANGE[0], TEMP_RANGE[1])
-                & F.col("temp_mean").between(F.col("temp_min"), F.col("temp_max"))
-                & F.col("precipitation_sum").between(PRECIP_RANGE[0], PRECIP_RANGE[1])
-                & F.col("wind_max").between(WIND_RANGE[0], WIND_RANGE[1])
-                & ((F.col("n_hours") == 24) | (F.col("date_key") == FIRST_DATE_KEY)),
-                F.lit(False),
+            (
+                ~F.coalesce(
+                    F.col("temp_min").between(TEMP_RANGE[0], TEMP_RANGE[1])
+                    & F.col("temp_mean").between(TEMP_RANGE[0], TEMP_RANGE[1])
+                    & F.col("temp_max").between(TEMP_RANGE[0], TEMP_RANGE[1])
+                    & F.col("temp_mean").between(F.col("temp_min"), F.col("temp_max"))
+                    & F.col("precipitation_sum").between(
+                        PRECIP_RANGE[0], PRECIP_RANGE[1]
+                    )
+                    & F.col("wind_max").between(WIND_RANGE[0], WIND_RANGE[1])
+                    & (
+                        (F.col("n_hours") == 24) | (F.col("date_key") == FIRST_DATE_KEY)
+                    ),
+                    F.lit(False),
+                )
             ).cast("int")
         ).alias("invalid_row")
     ).first()
