@@ -6,7 +6,7 @@ Run có ds = 2026-11-25 chạy lúc 2026-11-26 00:00 UTC (hết khoảng ds mớ
 
 Mỗi DAG run:
     fetch (10 thành phố, 10 lượt gọi) -> upload (landing/weather_daily -> HDFS bronze)
-      -> bronze_to_silver --date D -> silver_to_gold --date D
+      -> bronze_to_silver --date D -> silver_to_gold --date D -> dq_checks -> report_daily --date D
 
 Khác weather_backfill:
     - 1 task fetch cho cả 10 thành phố (chỉ ~10 lượt gọi, không cần chia nhỏ)
@@ -110,5 +110,18 @@ with DAG(
         application_args=["--date", DAY],
     )
 
-    # TODO 5: fetch >> upload >> silver >> gold
-    fetch >> upload >> silver >> gold >> report
+    # GĐ5 – TODO 7: task `dq` chạy spark/jobs/dq_checks.py (không cần --date: quét toàn bảng)
+    #   - SparkSubmitOperator giống các task trên, bỏ application_args
+    #   - retries=0: lỗi dữ liệu thì thử lại vẫn lỗi (khác lỗi mạng ở fetch)
+    dq = SparkSubmitOperator(
+        task_id="dq",
+        conn_id="spark_default",
+        application="/opt/spark-jobs/dq_checks.py",
+        name="dq",
+        conf=SPARK_CONF,
+    )
+
+    # GĐ5 – TODO 8: đặt dq giữa gold và report
+    #   dq fail (check ERROR) -> report không chạy (không phát báo cáo từ dữ liệu sai)
+
+    fetch >> upload >> silver >> gold >> dq >> report
