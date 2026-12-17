@@ -33,7 +33,10 @@ BRONZE = "/lake/bronze/weather_daily"
 
 SPARK_CONF = {
     "spark.driver.host": "airflow-scheduler",
-    "spark.executor.memory": "1g",
+    # Codespace 8 GB: 2 executor x 1g làm RAM trống tụt < ~10% -> JVM bị SIGTERM (exit 143).
+    # Dữ liệu 1 ngày chỉ 10 thành phố -> 1 executor 768m là đủ.
+    "spark.cores.max": "1",
+    "spark.executor.memory": "768m",
     "spark.executor.cores": "1",
 }
 

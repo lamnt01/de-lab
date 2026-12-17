@@ -37,6 +37,8 @@ BRONZE = "/lake/bronze/weather_history"
 SPARK_CONF = {
     # executor trên spark-worker phải kết nối ngược lại driver trong container này
     "spark.driver.host": "airflow-scheduler",
+    # 1 executor thay vì 2: tránh hết RAM Codespace 8 GB (JVM bị SIGTERM, exit 143)
+    "spark.cores.max": "1",
     "spark.executor.memory": "1g",
     "spark.executor.cores": "1",
 }
